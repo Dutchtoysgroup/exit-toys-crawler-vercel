@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-26 — v0.1.3
+
+### Gerepareerd
+- **EAN van het product in plaats van een doos.** De webshop zet de JSON-LD sinds enige tijd in één `@graph` met varianten, en de crawler vond daar geen `gtin13` meer. Daardoor had de marketplace-feed voor geen enkel product een EAN, en las PM de EAN uit de specificatietabel. Ontbrak daar de regel onder Algemene kenmerken, dan kreeg PM de EAN van doos 1 (o.a. 12.95.10.40, 30.47.16.20 en 50.02.11.00).
+- De EAN komt nu uit de JSON-LD van de variant met hetzelfde artikelnummer. Hij staat als `EAN:` direct onder het artikelnummer in de kennisbank, wordt onder Algemene kenmerken aangevuld als de pagina hem daar weglaat, en vult weer het `ean`-veld van de marketplace-feed.
+
+De overige JSON-LD-velden (categorie, serie, kleur) blijven bewust uit de data-attributen komen, zoals nu: die weer uit de JSON-LD halen verandert de indeling van de kennisbank en PM's categorieën.
+
 ## 2026-11-11 — v0.1.2
 
 ### Sneller

@@ -51,6 +51,9 @@ class ProductFormatter:
             content_parts.append(f"{self.labels['price']}: \u20ac{price_formatted}")
         if sku:
             content_parts.append(f"{self.labels['sku']}: {sku}")
+        ean = (product.get("gtin13") or "").strip()
+        if ean:
+            content_parts.append(f"EAN: {ean}")
 
         # Voorraad + levertijd
         availability = product.get("availability", "")

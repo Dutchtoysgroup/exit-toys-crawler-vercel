@@ -61,6 +61,9 @@ class ProductParser:
             data["category"] = product_div.get("data-section", "")
             data["model"] = product_div.get("data-group", "")
 
+        # EAN uit de JSON-LD van deze variant (ook als de JSON-LD in een @graph staat)
+        data["gtin13"] = data.get("gtin13") or self._ean(soup, data.get("sku", ""))
+
         # Titel uit H1
         h1 = soup.select_one("#div_productchoices h1")
         if h1:
@@ -71,6 +74,7 @@ class ProductParser:
 
         # Specificaties (gegroepeerd)
         data["specifications"] = self._parse_specifications(soup)
+        self._zet_ean_in_specificaties(data["specifications"], data.get("gtin13", ""), data.get("sku", ""))
 
         # USPs
         data["usps"] = self._parse_usps(soup)
@@ -95,7 +99,13 @@ class ProductParser:
         return data
 
     def _parse_jsonld(self, soup: BeautifulSoup) -> dict | None:
-        """Extract Product JSON-LD structured data."""
+        """Extract Product JSON-LD structured data (alleen een los Product-object).
+
+        Let op: de webshop zet de JSON-LD inmiddels in een @graph, dus dit geeft
+        nu None en de velden hieronder komen uit de data-attributen. Bewust zo
+        gelaten: dit weer aanzetten verandert categorie, serie en kleur in de
+        kennisbank, en PM rekent met de categorie. De EAN komt uit _ean().
+        """
         for script in soup.find_all("script", type="application/ld+json"):
             try:
                 ld = json.loads(script.string)
@@ -109,6 +119,59 @@ class ProductParser:
             except (json.JSONDecodeError, TypeError):
                 continue
         return None
+
+    @staticmethod
+    def _ean(soup: BeautifulSoup, sku: str) -> str:
+        """De EAN (gtin13) van het product op deze pagina, uit de JSON-LD.
+
+        De webshop zet alles in één @graph: een ProductGroup met de varianten
+        onder hasVariant, en het Product van deze pagina. Het Product met
+        dezelfde sku wint; zonder sku-match geen EAN, want een andere variant
+        heeft een andere EAN.
+        """
+        producten: list[dict] = []
+
+        def verzamel(node):
+            if isinstance(node, list):
+                for item in node:
+                    verzamel(item)
+            elif isinstance(node, dict):
+                soort = node.get("@type")
+                if "Product" in (soort if isinstance(soort, list) else [soort]):
+                    producten.append(node)
+                verzamel(node.get("@graph"))
+                verzamel(node.get("hasVariant"))
+
+        for script in soup.find_all("script", type="application/ld+json"):
+            try:
+                verzamel(json.loads(script.string))
+            except (json.JSONDecodeError, TypeError):
+                continue
+        for product in producten:
+            if sku and product.get("sku") == sku and product.get("gtin13"):
+                return str(product["gtin13"]).strip()
+        return ""
+
+    @staticmethod
+    def _zet_ean_in_specificaties(groepen: list[dict], ean: str, sku: str) -> None:
+        """Zorg dat de eerste groep (Algemene kenmerken) de EAN van het product noemt.
+
+        De webshop laat die regel soms weg, terwijl de dozen eronder wel een
+        'EAN code' hebben. Wie de tekst leest (HALO, PM), pakte dan de EAN van
+        doos 1. De EAN komt hier uit gtin13; een bestaande regel blijft staan.
+        """
+        if not ean or not groepen:
+            return
+        specs = groepen[0]["specs"]
+        if any(s["key"].upper().startswith("EAN") for s in specs):
+            return
+        # Dezelfde sleutel als de dozen gebruiken ('EAN code', 'EAN Kode').
+        sleutel = next(
+            (s["key"] for g in groepen for s in g["specs"] if s["key"].upper().startswith("EAN")),
+            "EAN",
+        )
+        plek = next((i + 1 for i, s in enumerate(specs) if sku and s["value"] == sku), 0)
+        specs.insert(plek, {"key": sleutel, "value": ean})
 
     # Class op het voorraadblok -> genormaliseerde status
     STOCK_CLASS_STATUS = {
